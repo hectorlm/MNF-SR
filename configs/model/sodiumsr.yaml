@@ -1,0 +1,33 @@
+_target_: src.models.sodiumsr_module.SodiumSRLitModule
+
+net:
+  _target_: src.models.components.ynet.YNet
+  chans: 32
+  num_pool_layers: 4
+  drop_prob: 0.0
+
+loss_functions:
+  accuracy_mse:
+    _target_: torch.nn.MSELoss  # Placeholder - replace with actual MS_SSIM_loss
+  data_consistency_l1:
+    _target_: torch.nn.L1Loss
+
+loss_weights:
+  accuracy_mse: 0.7
+  data_consistency_l1: 0.3
+
+optimizer:
+  _target_: torch.optim.Adam
+  _partial_: true
+  lr: 0.001
+  weight_decay: 0.0
+
+scheduler:
+  _target_: torch.optim.lr_scheduler.ReduceLROnPlateau
+  _partial_: true
+  mode: min
+  factor: 0.2
+  patience: 10
+
+compile: false
+predictions_dir: null

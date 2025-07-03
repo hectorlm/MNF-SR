@@ -1,0 +1,93 @@
+# @package _global_
+
+# to execute this experiment run:
+# python train.py experiment=ynet_step1
+
+defaults:
+  - override /data: sodiumsr
+  - override /model: sodiumsr
+  - override /logger: tensorboard
+
+# all parameters below will be merged with parameters from default configurations set above
+# this allows you to overwrite only specified parameters
+
+tags: ["ynet", "sodiumsr", "step1"]
+
+seed: 42
+
+data:
+  batch_size: 64
+  num_workers: 4
+  pin_memory: true
+
+model:
+  net:
+    _target_: src.models.components.ynet.YNet
+    chans: 32
+    num_pool_layers: 4
+    drop_prob: 0.1
+  
+  loss_functions:
+    accuracy_mse:
+      _target_: torch.nn.MSELoss
+    data_consistency_l1:
+      _target_: torch.nn.L1Loss
+  
+  loss_weights:
+    accuracy_mse: 0.8
+    data_consistency_l1: 0.2
+  
+  optimizer:
+    _target_: torch.optim.Adam
+    _partial_: true
+    lr: 0.001
+    weight_decay: 0.000
+
+  scheduler:
+    _target_: torch.optim.lr_scheduler.ReduceLROnPlateau
+    _partial_: true
+    mode: min
+    factor: 0.2
+    patience: 10
+  
+  compile: false
+  predictions_dir: ${paths.output_dir}/predictions
+
+trainer:
+  min_epochs: 1
+  max_epochs: 500
+  accelerator: auto
+  strategy: auto
+  devices: auto
+  precision: 32
+  
+  # early stopping
+callbacks:
+  early_stopping:
+    patience: 50
+    monitor: "val/total_loss"
+    mode: "min"
+    
+  model_checkpoint:
+    monitor: "val/total_loss"
+    mode: "min"
+    save_top_k: 3
+    save_last: true
+    filename: "epoch_{epoch:03d}_loss_{val/total_loss:.4f}"
+
+logger:
+  tensorboard:
+    save_dir: "${paths.output_dir}/tensorboard/"
+    name: "ynet_step1"
+    version: null
+    log_graph: false
+    default_hp_metric: false
+    prefix: ""
+
+# log frequency
+logging_interval: "epoch"
+log_every_n_steps: 50
+
+# experiment tracking
+experiment_name: "ynet_sodiumsr_step1"
+experiment_version: "v0.1"
