@@ -78,6 +78,21 @@ def train(cfg: DictConfig) -> Tuple[Dict[str, Any], Dict[str, Any]]:
         "trainer": trainer,
     }
 
+    # Test the model if requested
+    if cfg.get("test_after_training", False) and datamodule.data_test is not None:
+        log.info("Starting testing!")
+        test_metrics = trainer.test(model=model, datamodule=datamodule, ckpt_path="best")
+        
+        # Log test metrics
+        if test_metrics and len(test_metrics) > 0:
+            log.info("Test metrics:")
+            for key, value in test_metrics[0].items():
+                log.info(f"  {key}: {value:.4f}")
+        
+        # Merge test metrics with train metrics
+        if test_metrics:
+            train_metrics.update(test_metrics[0])
+
     if logger:
         log.info("Logging hyperparameters!")
         log_hyperparameters(object_dict)

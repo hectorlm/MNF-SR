@@ -1,20 +1,22 @@
 _target_: src.models.sodiumsr_module.SodiumSRLitModule
 
-net:
-  _target_: src.models.components.ynet.YNet
-  chans: 32
-  num_pool_layers: 4
-  drop_prob: 0.0
-
 loss_functions:
-  accuracy_mse:
-    _target_: torch.nn.MSELoss  # Placeholder - replace with actual MS_SSIM_loss
+  accuracy_ssim:
+    _target_: src.utils.losses.SSIMLoss
+    n_channels: 1
+    reduction: mean
   data_consistency_l1:
     _target_: torch.nn.L1Loss
-
+    reduction: mean
+  perceptual_vgg:  # Add VGG perceptual loss
+    _target_: src.utils.losses.VGGLoss
+    feature_layers: [18]  # Use fewer layers for efficiency
+    reduction: mean
+  
 loss_weights:
-  accuracy_mse: 0.7
-  data_consistency_l1: 0.3
+  accuracy_ssim: 0.89
+  data_consistency_l1: 0.1
+  perceptual_vgg: 0.01
 
 optimizer:
   _target_: torch.optim.Adam
@@ -27,7 +29,7 @@ scheduler:
   _partial_: true
   mode: min
   factor: 0.2
-  patience: 10
+  patience: 50
 
 compile: false
 predictions_dir: null

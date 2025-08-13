@@ -152,3 +152,20 @@ configs/local/default.yaml
 
 # Aim logging
 .aim
+
+# SLURM logging
+/joblogs/
+configs/data/sodiumsr.yaml
+configs/experiment/edsr_eval.yaml
+configs/experiment/edsr_finetune.yaml
+configs/experiment/edsr.yaml
+configs/experiment/edsrtest.yaml
+configs/experiment/unet_mctest.yaml
+configs/experiment/unet_multichannel.yaml
+configs/experiment/unet_sctest.yaml
+configs/experiment/unet_singlechannel.yaml
+configs/experiment/ynet_step1.yaml
+configs/experiment/ynet.yaml
+configs/model/sodiumsr.yaml
+src/models/components/EDSR_x2.pt
+configs/experiment/ynet_step1.yaml

@@ -117,3 +117,70 @@ def get_metric_value(metric_dict: Dict[str, Any], metric_name: Optional[str]) ->
     log.info(f"Retrieved metric value! <{metric_name}={metric_value}>")
 
     return metric_value
+
+
+"""Utility functions for image quality metrics."""
+
+import torch
+from torch import Tensor
+from typing import Tuple, Optional, Union
+
+
+def assert_type(
+    *tensors: Tensor,
+    device: Optional[torch.device] = None,
+    dim_range: Optional[Tuple[int, int]] = None,
+    n_channels: Optional[int] = None,
+    value_range: Optional[Tuple[float, float]] = None,
+) -> None:
+    """Assert that tensors meet specified requirements.
+    
+    Args:
+        *tensors: Tensors to check.
+        device: Expected device.
+        dim_range: Expected dimension range (min_dims, max_dims).
+        n_channels: Expected number of channels.
+        value_range: Expected value range (min_val, max_val).
+    """
+    for i, tensor in enumerate(tensors):
+        if not isinstance(tensor, Tensor):
+            raise TypeError(f"Expected torch.Tensor, got {type(tensor)} for tensor {i}")
+        
+        if device is not None and tensor.device != device:
+            raise ValueError(f"Expected tensor {i} on device {device}, got {tensor.device}")
+        
+        if dim_range is not None:
+            min_dims, max_dims = dim_range
+            if not (min_dims <= tensor.dim() <= max_dims):
+                raise ValueError(f"Expected tensor {i} to have {min_dims}-{max_dims} dimensions, got {tensor.dim()}")
+        
+        if n_channels is not None:
+            if tensor.dim() < 2:
+                raise ValueError(f"Expected tensor {i} to have at least 2 dimensions for channel check")
+            if tensor.shape[1] != n_channels:
+                raise ValueError(f"Expected tensor {i} to have {n_channels} channels, got {tensor.shape[1]}")
+        
+        if value_range is not None:
+            min_val, max_val = value_range
+            if tensor.min() < min_val or tensor.max() > max_val:
+                raise ValueError(f"Expected tensor {i} values in range [{min_val}, {max_val}], got [{tensor.min():.4f}, {tensor.max():.4f}]")
+
+
+def normalize_tensor(x: Tensor, value_range: Tuple[float, float] = (0.0, 1.0)) -> Tensor:
+    """Normalize tensor to specified value range.
+    
+    Args:
+        x: Input tensor.
+        value_range: Target value range (min_val, max_val).
+        
+    Returns:
+        Normalized tensor.
+    """
+    min_val, max_val = value_range
+    x_min, x_max = x.min(), x.max()
+    
+    if x_max == x_min:
+        return torch.full_like(x, (min_val + max_val) / 2)
+    
+    x_norm = (x - x_min) / (x_max - x_min)
+    return x_norm * (max_val - min_val) + min_val
