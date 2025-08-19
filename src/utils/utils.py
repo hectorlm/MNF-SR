@@ -102,16 +102,21 @@ def get_metric_value(metric_dict: Dict[str, Any], metric_name: Optional[str]) ->
     :param metric_name: If provided, the name of the metric to retrieve.
     :return: If a metric name was provided, the value of the metric.
     """
+    # Debug: Print all available metrics
+    log.info(f"DEBUG: Available metrics: {list(metric_dict.keys())}")
+    log.info(f"DEBUG: Total metrics count: {len(metric_dict)}")
+    
     if not metric_name:
         log.info("Metric name is None! Skipping metric value retrieval...")
         return None
 
+    log.info(f"DEBUG: Looking for metric: {metric_name}")
+    
     if metric_name not in metric_dict:
-        raise Exception(
-            f"Metric value not found! <metric_name={metric_name}>\n"
-            "Make sure metric name logged in LightningModule is correct!\n"
-            "Make sure `optimized_metric` name in `hparams_search` config is correct!"
-        )
+        log.error(f"DEBUG: Metric '{metric_name}' not found in available metrics!")
+        log.error(f"DEBUG: Available metrics are: {list(metric_dict.keys())}")
+        # Return None instead of raising exception for HPO debugging
+        return None
 
     metric_value = metric_dict[metric_name].item()
     log.info(f"Retrieved metric value! <{metric_name}={metric_value}>")

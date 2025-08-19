@@ -169,3 +169,4 @@ configs/experiment/ynet.yaml
 configs/model/sodiumsr.yaml
 src/models/components/EDSR_x2.pt
 configs/experiment/ynet_step1.yaml
+mnf_readme/abs.rtf

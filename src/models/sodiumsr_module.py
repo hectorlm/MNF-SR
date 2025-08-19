@@ -570,83 +570,31 @@ class SodiumSRLitModule(LightningModule):
         return {"optimizer": optimizer}
 
     def _save_predictions(self, batch: Tuple[torch.Tensor, torch.Tensor, list], y_hat: torch.Tensor) -> None:
-        """Save test predictions to .mat files."""
-        import os
-        import numpy as np
+        """Save model predictions to the `predictions_dir` as PNG files."""
         from pathlib import Path
-        import scipy.io as sio
+        import torchvision.utils as vutils
 
-        if self.hparams.predictions_dir is None:
-            return
-
-        x, y, filenames = batch
-
-        # Create predictions directory if it doesn't exist
+        # Ensure predictions directory exists
         predictions_dir = Path(self.hparams.predictions_dir)
         predictions_dir.mkdir(parents=True, exist_ok=True)
 
-        # Save each prediction in the batch
-        for i, filename in enumerate(filenames):
-            try:
-                # Get individual samples
-                input_sample = x[i].detach().cpu().numpy()    # Shape: [C, H, W]
-                target_sample = y[i].detach().cpu().numpy()   # Shape: [C, H, W]
-                pred_sample = y_hat[i].detach().cpu().numpy() # Shape: [C, H, W]
-                
-                # Handle input based on number of channels
-                if input_sample.ndim == 3:  # [C, H, W]
-                    num_channels = input_sample.shape[0]
-                    
-                    if num_channels == 1:
-                        # Single channel: [1, H, W] -> [H, W]
-                        input_mat = input_sample.squeeze(0)
-                    else:
-                        # Multi-channel: create tiled version
-                        input_mat = self._create_tiled_image(input_sample)
-                        
-                elif input_sample.ndim == 2:  # [H, W]
-                    input_mat = input_sample
-                else:
-                    raise ValueError(f"Unexpected input dimensions: {input_sample.shape}")
-                
-                # Handle target (should be single channel)
-                if target_sample.ndim == 3 and target_sample.shape[0] == 1:
-                    target_mat = target_sample.squeeze(0)  # [1, H, W] -> [H, W]
-                elif target_sample.ndim == 2:
-                    target_mat = target_sample  # Already [H, W]
-                else:
-                    target_mat = target_sample[0] if target_sample.ndim == 3 else target_sample
-                
-                # Handle prediction (should be single channel)
-                if pred_sample.ndim == 3 and pred_sample.shape[0] == 1:
-                    pred_mat = pred_sample.squeeze(0)  # [1, H, W] -> [H, W]
-                elif pred_sample.ndim == 2:
-                    pred_mat = pred_sample  # Already [H, W]
-                else:
-                    pred_mat = pred_sample[0] if pred_sample.ndim == 3 else pred_sample
-                
-                # Create filename
-                base_name = Path(filename).stem
-                save_filename = f"test_{base_name}_batch{i}.mat"
-                save_path = predictions_dir / save_filename
-                
-                # Save to .mat file
-                mat_data = {
-                    'input': input_mat,
-                    'target': target_mat,
-                    'prediction': pred_mat,
-                    'filename': filename,
-                    'input_channels': num_channels if input_sample.ndim == 3 else 1,
-                    'input_original_shape': input_sample.shape,
-                    'target_shape': target_sample.shape,
-                    'prediction_shape': pred_sample.shape
-                }
-                
-                sio.savemat(save_path, mat_data)
-                
-            except Exception as e:
-                print(f"Error saving prediction for sample {i}: {e}")
-                continue
+        # Get data from batch
+        x, y, filenames = batch
+
+        # Move tensors to CPU for saving
+        x = x.cpu()
+        y = y.cpu()
+        y_hat = y_hat.cpu()
+
+        # Loop through batch and save each prediction
+        for i in range(x.size(0)):
+            # Get filename and create output paths
+            filename_stem = Path(filenames[i]).stem
+            
+            # Save each image separately
+            vutils.save_image(x[i], predictions_dir / f"{filename_stem}_lr.png", normalize=True)
+            vutils.save_image(y_hat[i], predictions_dir / f"{filename_stem}_sr.png", normalize=True)
+            vutils.save_image(y[i], predictions_dir / f"{filename_stem}_hr.png", normalize=True)
 
     def _create_tiled_image(self, multi_channel_image):
         """Create a tiled version of a multi-channel image."""

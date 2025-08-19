@@ -101,7 +101,7 @@ def train(cfg: DictConfig) -> Tuple[Dict[str, Any], Dict[str, Any]]:
         log.info("Starting training!")
         trainer.fit(model=model, datamodule=datamodule, ckpt_path=cfg.get("ckpt_path"))
 
-    train_metrics = trainer.callback_metrics
+    train_metrics = trainer.callback_metrics.copy()  # Make a copy to preserve training metrics
 
     if cfg.get("test"):
         log.info("Starting testing!")

@@ -7,6 +7,7 @@ from src.utils.utils import extras, get_metric_value, task_wrapper
 from .losses import SSIMLoss, MSSSIMLoss, SSIM_loss, MS_SSIM_loss, ssim, ms_ssim
 from .functional import gaussian_kernel, kernel_views, channel_convs, reduce_tensor
 from .utils import assert_type, normalize_tensor
+from .optuna_storage import get_journal_storage
 
 __all__ = [
     # Loss functions
@@ -24,4 +25,5 @@ __all__ = [
     # Utility functions
     'assert_type',
     'normalize_tensor',
+    'get_journal_storage',
 ]
