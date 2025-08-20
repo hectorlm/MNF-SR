@@ -6,8 +6,8 @@ pandas==2.3.1
 # --------- hydra --------- #
 hydra-core==1.3.2
 hydra-colorlog==1.2.0
-optuna==4.4.0
-hydra-optuna-sweeper==1.2.0
+# optuna==4.4.0 # Needs to be installed after hydra-optuna-sweeper and ignore the dependencies
+hydra-optuna-sweeper>=1.2.0
 
 scipy>=1.15
 seaborn==0.13.2
