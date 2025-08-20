@@ -1,8 +1,10 @@
 # src/utils/optuna_storage.py
 import os
 from pathlib import Path
-from optuna.storages import JournalStorage
-from optuna.storages.journal import JournalFileBackend
+
+import pyrootutils
+
+from optuna.storages import JournalFileStorage, JournalStorage
 
 
 def get_journal_storage(output_dir: str = None):
@@ -33,5 +35,5 @@ def get_journal_storage(output_dir: str = None):
         print(f"⚠️ Using fallback directory: {log_file_path}")
     
     # Create the actual storage
-    storage = JournalStorage(JournalFileBackend(str(log_file_path)))
+    storage = JournalStorage(JournalFileStorage(str(log_file_path)))
     return storage
