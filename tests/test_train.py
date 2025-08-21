@@ -61,7 +61,7 @@ def test_train_epoch_double_val_loop(cfg_train: DictConfig) -> None:
         cfg_train.trainer.val_check_interval = 0.5
     train(cfg_train)
 
-
+@pytest.mark.skipif(sys.platform == "win32", reason="DDP not supported on Windows CI")
 @pytest.mark.slow
 def test_train_ddp_sim(cfg_train: DictConfig) -> None:
     """Simulate DDP (Distributed Data Parallel) on 2 CPU processes.
