@@ -13,4 +13,4 @@ conda activate envNA
 cd ~/labspace/MNF_SR_hydra
 
 # Run evaluation experiment
-python src/train.py experiment=edsr_eval > "joblogs/edsr_eval_$SLURM_JOB_ID.log"
+python src/eval.py +experiment=edsr_eval > "joblogs/edsr_eval_$SLURM_JOB_ID.log"
