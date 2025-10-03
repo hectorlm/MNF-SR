@@ -1,0 +1,73 @@
+# @package _global_
+
+# to execute this experiment run:
+# python train.py experiment=ynet_step1
+
+defaults:
+  - override /data: sodiumsr
+  - override /model: sodiumsr
+  - override /logger: tensorboard
+
+# all parameters below will be merged with parameters from default configurations set above
+# this allows you to overwrite only specified parameters
+
+tags: ["ynet", "sodiumsr", "step1"]
+
+seed: 42
+
+# Enable testing after training
+test_after_training: true
+
+data:
+  batch_size: 32
+  num_workers: 4
+  pin_memory: true
+
+model:
+  net:
+    _target_: src.models.components.ynet.YNet
+    chans: 64
+    num_pool_layers: 2
+    drop_prob: 0.1
+  
+  compile: false
+  predictions_dir: ${paths.output_dir}/predictions
+
+trainer:
+  min_epochs: 50
+  max_epochs: 1000
+  accelerator: auto
+  strategy: auto
+  devices: auto
+  precision: 32
+  log_every_n_steps: 11
+  check_val_every_n_epoch: 1
+
+callbacks:
+  early_stopping:
+    patience: 1000
+    monitor: "val/total_loss"
+    mode: "min"
+    
+  model_checkpoint:
+    monitor: "val/total_loss"
+    mode: "min"
+    save_top_k: 3
+    save_last: true
+    filename: "epoch_{epoch:03d}_loss_{val/total_loss:.4f}"
+    
+  # Disable rich_progress_bar for cluster compatibility
+  rich_progress_bar: null
+
+logger:
+  tensorboard:
+    save_dir: "${paths.output_dir}/tensorboard/"
+    name: "ynet"
+    version: null
+    log_graph: false
+    default_hp_metric: false
+    prefix: ""
+
+# experiment tracking
+experiment_name: "ynet"
+experiment_version: "v0.1"

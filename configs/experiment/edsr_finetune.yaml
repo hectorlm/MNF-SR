@@ -1,0 +1,106 @@
+# @package _global_
+
+defaults:
+  - override /data: sodiumsr
+  - override /model: sodiumsr
+  - override /logger: tensorboard
+
+tags: ["edsr", "finetune", "sodiumsr", "super_resolution"]
+
+seed: 42
+
+# Enable training and testing
+train: true
+test: true
+test_after_training: true
+
+data:
+  batch_size: 8          # Smaller batch size for fine-tuning
+  num_workers: 4
+  pin_memory: true
+  downsample_input: true  # Enable downsampling for input images
+  scale_factor: 2         # Scale factor for downsampling
+  use_single_channel: true  # Add this for EDSR
+
+model:
+  net:
+    _target_: src.models.components.edsr.EDSR
+    scale: 2
+    in_channels: 1  # This will take only the first channel
+    out_channels: 1
+    drop_prob: 0.0
+    n_resblocks: 32
+    n_feats: 256
+  
+  pretrained_weights_path: "/gpfs/home/demouh01/labspace/MNF_SR_hydra/src/models/components/EDSR_x2.pt"
+
+  # Fine-tuning specific settings
+  optimizer:
+    _target_: torch.optim.Adam
+    _partial_: true
+    lr: 0.00005          # Lower learning rate for fine-tuning
+    weight_decay: 1e-6
+
+  scheduler:
+    _target_: torch.optim.lr_scheduler.ReduceLROnPlateau
+    _partial_: true
+    mode: min
+    factor: 0.5          # More aggressive LR reduction
+    patience: 25         # Shorter patience for fine-tuning
+  
+  compile: false
+  predictions_dir: ${paths.output_dir}/predictions
+
+  # Loss configuration - you can modify these weights for fine-tuning
+  loss_functions:
+    accuracy_ssim:
+      _target_: src.utils.losses.SSIMLoss
+      n_channels: 1
+      reduction: mean
+    data_consistency_l1:
+      _target_: torch.nn.L1Loss
+      reduction: mean
+    perceptual_vgg:
+      _target_: src.utils.losses.VGGLoss
+      feature_layers: [6, 11, 18]
+      reduction: mean
+  
+  loss_weights:
+    accuracy_ssim: 0.89
+    data_consistency_l1: 0.1
+    perceptual_vgg: 0.01
+
+trainer:
+  min_epochs: 10        # Fewer epochs for fine-tuning
+  max_epochs: 200       # Reduced max epochs
+  accelerator: auto
+  strategy: auto
+  devices: auto
+  precision: 32
+  log_every_n_steps: 11
+
+callbacks:
+  early_stopping:
+    patience: 200        # Shorter patience for fine-tuning
+    monitor: "val/total_loss"
+    mode: "min"
+    
+  model_checkpoint:
+    monitor: "val/total_loss"
+    mode: "min"
+    save_top_k: 3
+    save_last: true
+    filename: "finetune_epoch_{epoch:03d}_loss_{val/total_loss:.4f}"
+    auto_insert_metric_name: false
+
+logger:
+  tensorboard:
+    save_dir: "${paths.output_dir}/tensorboard/"
+    name: "edsr_finetune_experiment"
+    version: null
+    log_graph: false
+    default_hp_metric: true
+    prefix: ""
+
+experiment_name: "edsr_finetune"
+experiment_version: "v1.0"

@@ -1,0 +1,79 @@
+# @package _global_
+
+defaults:
+  - override /data: sodiumsr
+  - override /model: sodiumsr
+  - override /logger: tensorboard
+
+tags: ["unet", "sodiumsr", "super_resolution"]
+
+seed: 42
+
+test_after_training: true
+
+data:
+  batch_size: 64
+  num_workers: 4
+  pin_memory: true
+
+model:
+  net:
+    _target_: src.models.components.unet.UNet
+    in_chans: 4
+    out_chans: 1
+    chans: 64
+    num_pool_layers: 2
+    drop_prob: 0.1
+  
+  optimizer:
+    _target_: torch.optim.Adam
+    _partial_: true
+    lr: 0.001
+    weight_decay: 0.0
+
+  scheduler:
+    _target_: torch.optim.lr_scheduler.ReduceLROnPlateau
+    _partial_: true
+    mode: min
+    factor: 0.2
+    patience: 50
+  
+  compile: false
+  predictions_dir: ${paths.output_dir}/predictions
+
+trainer:
+  min_epochs: 50
+  max_epochs: 1000
+  accelerator: auto
+  strategy: auto
+  devices: auto
+  precision: 32
+  log_every_n_steps: 11
+
+callbacks:
+  early_stopping:
+    patience: 1000
+    monitor: "val/total_loss"
+    mode: "min"
+    
+  model_checkpoint:
+    monitor: "val/total_loss"
+    mode: "min"
+    save_top_k: 3
+    save_last: true
+    filename: "epoch_{epoch:03d}_loss_{val/total_loss:.4f}"
+    
+  # # Disable rich_progress_bar for cluster compatibility
+  # rich_progress_bar: null
+
+logger:
+  tensorboard:
+    save_dir: "${paths.output_dir}/tensorboard/"
+    name: "unet_multichannel"
+    version: null
+    log_graph: false
+    default_hp_metric: true
+    prefix: ""
+
+experiment_name: "unet_multichannel"
+experiment_version: "v1.0"

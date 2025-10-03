@@ -1,0 +1,91 @@
+# @package _global_
+
+defaults:
+  - override /data: sodiumsr
+  - override /model: sodiumsr
+  - override /logger: tensorboard
+
+tags: ["unet", "evaluation", "sodiumsr", "super_resolution"]
+
+seed: 42
+
+# Disable training, enable testing only
+train: false
+test: true
+test_after_training: false
+
+data:
+  batch_size: 32         # Batch size from training
+  num_workers: 4
+  pin_memory: true
+  # `use_single_channel` is false by default, which is correct for this 4-channel model
+
+model:
+  net:
+    _target_: src.models.components.unet.UNet
+    in_chans: 4
+    out_chans: 1
+    chans: 128
+    num_pool_layers: 2
+    drop_prob: 0.1
+  
+  # Optimizer and scheduler (not used during evaluation but required for instantiation)
+  optimizer:
+    _target_: torch.optim.Adam
+    _partial_: true
+    lr: 0.001
+    weight_decay: 0.0
+
+  scheduler:
+    _target_: torch.optim.lr_scheduler.ReduceLROnPlateau
+    _partial_: true
+    mode: min
+    factor: 0.2
+    patience: 50
+  
+  compile: false
+  predictions_dir: ${paths.output_dir}/predictions  # Save test predictions
+
+  # Loss configuration for evaluation metrics
+  loss_functions:
+    accuracy_ssim:
+      _target_: src.utils.losses.SSIMLoss
+      n_channels: 1
+      reduction: mean
+    data_consistency_l1:
+      _target_: torch.nn.L1Loss
+      reduction: mean
+  
+  loss_weights:
+    accuracy_ssim: 0.9
+    data_consistency_l1: 0.1
+
+trainer:
+  min_epochs: 1
+  max_epochs: 1
+  accelerator: auto
+  strategy: auto
+  devices: auto
+  precision: 32
+  log_every_n_steps: 1
+  enable_progress_bar: true
+  enable_model_summary: true
+
+callbacks:
+  model_summary:
+    _target_: lightning.pytorch.callbacks.RichModelSummary
+    max_depth: -1
+  rich_progress_bar:
+    _target_: lightning.pytorch.callbacks.RichProgressBar
+
+logger:
+  tensorboard:
+    save_dir: "${paths.output_dir}/tensorboard/"
+    name: "unet_evaluation"
+    version: null
+
+experiment_name: "unet_eval"
+experiment_version: "v1.0"
+
+# Path to the model checkpoint for evaluation
+ckpt_path: "/gpfs/home/demouh01/labspace/MNF_SR_hydra/logs/train/multiruns/2025-08-19_09-57-53/9/checkpoints/epoch_753_loss_0.0261.ckpt"

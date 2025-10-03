@@ -1,0 +1,106 @@
+# @package _global_
+
+defaults:
+  - override /data: sodiumsr
+  - override /model: sodiumsr
+  - override /logger: tensorboard
+
+tags: ["edsr", "evaluation", "sodiumsr", "super_resolution", "baseline"]
+
+seed: 42
+
+# Disable training, enable testing only
+train: false
+test: true
+test_after_training: false
+
+data:
+  batch_size: 64         # Larger batch size for evaluation (no gradient computation)
+  num_workers: 4
+  pin_memory: true
+  downsample_input: true  # Enable downsampling for input images
+  scale_factor: 2         # Scale factor for downsampling
+  use_single_channel: true  # Add this for EDSR
+
+model:
+  net:
+    _target_: src.models.components.edsr.EDSR
+    scale: 2
+    in_channels: 1  # This will take only the first channel
+    out_channels: 1
+    drop_prob: 0.0
+    n_resblocks: 16
+    n_feats: 128
+  
+  # Path to pre-trained weights - this will be loaded and adapted for grayscale
+  # pretrained_weights_path: "/gpfs/home/demouh01/labspace/MNF_SR_hydra/src/models/components/EDSR_x2.pt"
+
+  # Optimizer and scheduler (not used during evaluation but required for instantiation)
+  optimizer:
+    _target_: torch.optim.Adam
+    _partial_: true
+    lr: 0.001
+    weight_decay: 0.0
+
+  scheduler:
+    _target_: torch.optim.lr_scheduler.ReduceLROnPlateau
+    _partial_: true
+    mode: min
+    factor: 0.2
+    patience: 50
+  
+  compile: false
+  predictions_dir: ${paths.output_dir}/predictions  # Save test predictions
+
+  # Loss configuration for evaluation metrics
+  loss_functions:
+    accuracy_ssim:
+      _target_: src.utils.losses.SSIMLoss
+      n_channels: 1
+      reduction: mean
+    data_consistency_l1:
+      _target_: torch.nn.L1Loss
+      reduction: mean
+    perceptual_vgg:
+      _target_: src.utils.losses.VGGLoss
+      feature_layers: [6, 11, 18]
+      reduction: mean
+  
+  loss_weights:
+    accuracy_ssim: 0.89
+    data_consistency_l1: 0.1
+    perceptual_vgg: 0.01
+
+trainer:
+  min_epochs: 1
+  max_epochs: 1
+  accelerator: auto
+  strategy: auto
+  devices: auto
+  precision: 32
+  log_every_n_steps: 1
+  enable_progress_bar: true
+  enable_model_summary: true
+
+callbacks:
+  # No early stopping or checkpointing needed for evaluation
+  model_summary:
+    _target_: lightning.pytorch.callbacks.RichModelSummary
+    max_depth: -1
+  rich_progress_bar:
+    _target_: lightning.pytorch.callbacks.RichProgressBar
+
+logger:
+  tensorboard:
+    save_dir: "${paths.output_dir}/tensorboard/"
+    name: "edsr_evaluation"
+    version: null
+    log_graph: false
+    default_hp_metric: false
+    prefix: ""
+
+experiment_name: "edsr_eval"
+experiment_version: "v1.0"
+
+# Path to the model checkpoint for evaluation
+ckpt_path: "/gpfs/home/demouh01/labspace/MNF_SR_hydra/logs/train/runs/2025-07-18_17-04-54/checkpoints/epoch_561_loss_0.0409.ckpt"

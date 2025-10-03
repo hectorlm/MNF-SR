@@ -1,0 +1,93 @@
+# @package _global_
+
+defaults:
+  - override /data: sodiumsr
+  - override /model: sodiumsr
+  - override /logger: tensorboard
+
+tags: ["edsr", "sodiumsr", "super_resolution"]
+
+seed: 42
+
+test_after_training: true
+
+data:
+  batch_size: 64
+  num_workers: 4
+  pin_memory: true
+  downsample_input: true  # Enable downsampling for input images
+  scale_factor: 2         # Scale factor for downsampling
+  use_single_channel: true  # Add this for EDSR
+
+model:
+  net:
+    _target_: src.models.components.edsr.EDSR
+    scale: 2
+    in_channels: 1  # This will take only the first channel
+    out_channels: 1
+    drop_prob: 0.0
+    n_resblocks: 32
+    n_feats: 256
+  
+  optimizer:
+    _target_: torch.optim.Adam
+    _partial_: true
+    lr: 0.0002
+    weight_decay: 1e-6
+
+  scheduler:
+    _target_: torch.optim.lr_scheduler.ReduceLROnPlateau
+    _partial_: true
+    mode: min
+    factor: 0.2
+    patience: 50
+  
+  loss_functions:
+    accuracy_ssim:
+      _target_: src.utils.losses.SSIMLoss
+      n_channels: 1
+      reduction: mean
+    data_consistency_l1:
+      _target_: torch.nn.L1Loss
+      reduction: mean
+    perceptual_vgg:
+      _target_: src.utils.losses.VGGLoss
+      feature_layers: [18]
+      reduction: mean
+
+  compile: false
+  predictions_dir: ${paths.output_dir}/predictions
+
+trainer:
+  min_epochs: 50
+  max_epochs: 1000
+  accelerator: auto
+  strategy: auto
+  devices: auto
+  precision: 32
+  log_every_n_steps: 11
+
+callbacks:
+  early_stopping:
+    patience: 1000
+    monitor: "val/total_loss"
+    mode: "min"
+    
+  model_checkpoint:
+    monitor: "val/total_loss"
+    mode: "min"
+    save_top_k: 3
+    save_last: true
+    filename: "epoch_{epoch:03d}_loss_{val/total_loss:.4f}"
+
+logger:
+  tensorboard:
+    save_dir: "${paths.output_dir}/tensorboard/"
+    name: "edsr_experiment"
+    version: null
+    log_graph: false
+    default_hp_metric: true
+    prefix: ""
+
+experiment_name: "edsr"
+experiment_version: "v1.0"

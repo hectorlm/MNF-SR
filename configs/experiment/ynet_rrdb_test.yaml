@@ -1,0 +1,57 @@
+# @package _global_
+
+# to execute this experiment run:
+# python train.py experiment=ynet_rrdb_test
+
+defaults:
+  - override /data: sodiumsr
+  - override /model: sodiumsr
+  - override /logger: tensorboard
+
+tags: ["ynet_v2", "rrdb", "test"]
+
+seed: 42
+
+test_after_training: false
+
+data:
+  batch_size: 8 # Smaller batch size for quick test
+  num_workers: 4
+  pin_memory: true
+
+model:
+  net:
+    _target_: src.models.components.ynet_v2.YNetAblation
+    chans: 32
+    num_pool_layers: 2 # Fewer layers for quick test
+    drop_prob: 0.1
+    use_attention_gates: false
+    use_rrdb_bottleneck: true
+  
+  compile: false
+  predictions_dir: ${paths.output_dir}/predictions
+
+trainer:
+  min_epochs: 1
+  max_epochs: 2
+  accelerator: auto
+  strategy: auto
+  devices: auto
+  precision: 32
+  log_every_n_steps: 2
+  check_val_every_n_epoch: 1
+  # Fast dev run for testing
+  fast_dev_run: true
+
+callbacks:
+  early_stopping: null
+  model_checkpoint: null
+  rich_progress_bar: null
+  
+logger:
+  tensorboard:
+    save_dir: "${paths.output_dir}/tensorboard/"
+    name: "ynet_rrdb_test"
+
+experiment_name: "ynet_rrdb_test"
+experiment_version: "v0.1_test"
