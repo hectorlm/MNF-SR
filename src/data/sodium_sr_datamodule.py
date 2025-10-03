@@ -197,26 +197,26 @@ class SodiumSRDataModule(LightningDataModule):
         # also ensures init params will be stored in ckpt
         self.save_hyperparameters(logger=False)
 
-    # Static paths as requested
-    # Allow overriding data and cache directories via init params / Hydra
-    # Use self.hparams (saved by save_hyperparameters) so Hydra can override
-    self.data_dir = os.path.expanduser(str(self.hparams.get("data_dir", data_dir)))
-    self.cache_dir = os.path.expanduser(str(self.hparams.get("cache_dir", cache_dir)))
+        # Static paths as requested
+        # Allow overriding data and cache directories via init params / Hydra
+        # Use self.hparams (saved by save_hyperparameters) so Hydra can override
+        self.data_dir = os.path.expanduser(str(self.hparams.get("data_dir", data_dir)))
+        self.cache_dir = os.path.expanduser(str(self.hparams.get("cache_dir", cache_dir)))
 
-    # Separate paths for train/val/test
-    self.train_data_path = os.path.join(self.data_dir, "train")
-    self.val_data_path = os.path.join(self.data_dir, "val")
-    self.test_data_path = os.path.join(self.data_dir, "test")
+        # Separate paths for train/val/test
+        self.train_data_path = os.path.join(self.data_dir, "train")
+        self.val_data_path = os.path.join(self.data_dir, "val")
+        self.test_data_path = os.path.join(self.data_dir, "test")
 
-    self.train_cache_path = os.path.join(self.cache_dir, "train")
-    self.val_cache_path = os.path.join(self.cache_dir, "val")
-    self.test_cache_path = os.path.join(self.cache_dir, "test")
+        self.train_cache_path = os.path.join(self.cache_dir, "train")
+        self.val_cache_path = os.path.join(self.cache_dir, "val")
+        self.test_cache_path = os.path.join(self.cache_dir, "test")
 
-    self.data_train: Optional[Dataset] = None
-    self.data_val: Optional[Dataset] = None
-    self.data_test: Optional[Dataset] = None
+        self.data_train: Optional[Dataset] = None
+        self.data_val: Optional[Dataset] = None
+        self.data_test: Optional[Dataset] = None
 
-    self.batch_size_per_device = batch_size
+        self.batch_size_per_device = batch_size
 
     def prepare_data(self) -> None:
         """Check if data directories exist and are accessible. Lightning ensures that 
