@@ -1,5 +1,5 @@
 # --------- core --------- #
-matplotlib==3.10.5
+matplotlib==3.10.6
 numpy>=2.2
 packaging==25.0
 pandas==2.3.1
