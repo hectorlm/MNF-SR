@@ -1,0 +1,60 @@
+# Deblurring-optimized model configuration for NaSR dataset
+# Optimized for deblurring upsampled low-resolution sodium images
+
+_target_: src.models.sodiumsr_module.SodiumSRLitModule
+
+loss_functions:
+  # Pixel-level accuracy (helps with sharpness)
+  accuracy_mse:
+    _target_: torch.nn.MSELoss
+    reduction: mean
+  
+  # Data consistency with blurry input
+  data_consistency_l1:
+    _target_: torch.nn.L1Loss
+    reduction: mean
+  
+  # Perceptual quality (recover fine details/textures)
+  perceptual_vgg:
+    _target_: src.utils.losses.VGGLoss
+    feature_layers: [11, 18, 25]  # relu3_1, relu4_1, relu5_1 for multi-scale texture details
+    reduction: mean
+  
+  # Edge preservation loss (critical for sharpness!)
+  gradient_loss:
+    _target_: src.utils.losses.GradientLoss
+    reduction: mean
+  
+  # Structural similarity (use sparingly to avoid blur)
+  accuracy_ssim:
+    _target_: src.utils.losses.SSIMLoss
+    n_channels: 1
+    reduction: mean
+
+# Optimized weights for deblurring tasks - ANTI-BLUR configuration
+# Prioritizes: perceptual details > edge sharpness > pixel accuracy > structure
+loss_weights:
+  perceptual_vgg: 0.35          # Primary: recover fine details and textures
+  gradient_loss: 0.30           # Secondary: strong edge preservation (anti-blur!)
+  accuracy_mse: 0.20            # Tertiary: pixel-level accuracy
+  accuracy_ssim: 0.10           # Quaternary: structural similarity (reduced to avoid blur)
+  data_consistency_l1: 0.05     # Quinary: weak constraint on blurry input
+
+optimizer:
+  _target_: torch.optim.Adam
+  _partial_: true
+  lr: 0.00005  # Conservative learning rate for stability
+  weight_decay: 1.0e-5  # Small weight decay for regularization
+  betas: [0.9, 0.999]
+
+scheduler:
+  _target_: torch.optim.lr_scheduler.ReduceLROnPlateau
+  _partial_: true
+  mode: min
+  factor: 0.5  # Reduce LR by 50% when plateau detected
+  patience: 50  # Wait 50 epochs before reducing LR
+  min_lr: 1.0e-7  # Minimum learning rate
+  verbose: true
+
+compile: false
+predictions_dir: null

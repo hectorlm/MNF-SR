@@ -140,8 +140,8 @@ class UNet(nn.Module):
             output = torch.cat([output, downsample_layer], dim=1)
             output = conv(output)
             
-        # Final upsampling
+        # Final upsampling with hardtanh activation to [0, 1] range
         output = self.up_transpose_last(output)
-        output = F.hardtanh(output, min_val=0, max_val=1)
+        output = F.hardtanh(output, 0.0, 1.0)
         
         return output

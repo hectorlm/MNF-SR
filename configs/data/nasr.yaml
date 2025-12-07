@@ -1,0 +1,39 @@
+_target_: src.data.nasr_datamodule.NaSRDataModule
+
+# Data paths
+data_dir: ~/labspace/MNF_SR_hydra/data/NaSR/augmented  # Using pre-augmented dataset (Subj4-8 only, 10x)
+val_data_dir: ~/labspace/MNF_SR_hydra/data/NaSR/raw  # Validation from original (non-augmented) to prevent leakage
+cache_dir: ~/labspace/MNF_SR_hydra/data/NaSR/cache
+test_data_dir: ~/labspace/MNF_SR_hydra/data/NaSR/raw  # Test data from original (non-augmented) directory
+
+# File suffix: "_masked" or "_masked_norm" (normalized is recommended)
+suffix: "_masked"
+
+# DataLoader settings
+batch_size: 16  # Adjust based on GPU memory (4 input channels + 1 target, 160x160 images)
+num_workers: 4
+pin_memory: True
+
+# Validation subjects (Subj1 is always held out for testing)
+# Using Subj2 and Subj3 from RAW directory (non-augmented) to prevent data leakage
+# Training uses Subj4-8 (augmented) = 50 augmented subjects (5 subjects × 10 augmentations)
+val_subjects:
+  - Subj2  # From raw directory (non-augmented)
+  - Subj3  # From raw directory (non-augmented)
+
+# Data augmentation - DISABLED since using pre-augmented dataset
+augment_train: False  # Offline augmentation already applied (10x dataset expansion)
+
+# Random seed for reproducibility
+seed: 42
+
+# Slice filtering (to remove empty/low-content slices)
+filter_empty_slices: True  # Enable/disable filtering
+empty_slice_threshold: 0.01  # Minimum fraction of non-zero pixels (1%)
+min_mean_intensity: 0.025  # Minimum mean intensity in target (2.5%)
+
+# Normalization method
+# - "normalize": Min-max normalization to [0, 1] range - CURRENT (produces smoother results)
+# - "standardize": Z-score standardization (mean=0, std=1)
+#   Note: Using normalize + output clamping produces better visual quality
+normalization_method: "normalize"

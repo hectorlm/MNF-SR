@@ -1,0 +1,100 @@
+# @package _global_
+
+# YNet Ablation with Attention Gates + PLS Loss + Gradient Loss
+# Uses attention gates (no RRDB) with PLS latent loss for multi-contrast fusion
+# to execute this experiment run:
+# python train.py experiment=ynet_attention_pls
+
+defaults:
+  - override /data: nasr
+  - override /model: sodiumsr
+  - override /trainer: gpu
+  - override /logger: tensorboard
+
+# all parameters below will be merged with parameters from default configurations set above
+# this allows you to overwrite only specified parameters
+
+tags: ["ynet_v2", "attention", "pls_loss", "gradient_loss", "nasr", "multichannel"]
+
+seed: 42
+
+# Enable testing after training
+test_after_training: true
+
+data:
+  batch_size: 32
+  num_workers: 4
+  pin_memory: true
+  suffix: "_masked"  # Use masked data
+
+model:
+  net:
+    _target_: src.models.components.ynet_v2.YNetAblation
+    chans: 128
+    num_pool_layers: 3
+    drop_prob: 0.1
+    use_attention_gates: true
+    use_rrdb_bottleneck: false
+    share_y_and_ygt: true  # Share Y and Y_GT encoders for PLS loss
+  
+  compile: false
+  predictions_dir: ${paths.output_dir}/predictions
+
+  optimizer:
+    lr: 0.0001
+
+  # PLS Loss + Gradient Loss combination
+  loss_functions:
+    accuracy_ssim:
+      _target_: src.utils.losses.SSIMLoss
+      n_channels: 1
+      reduction: mean
+    pls_latent:
+      _target_: src.utils.losses.PLSLatentLoss
+      use_cosine_similarity: true
+      reduction: mean
+    gradient_loss:
+      _target_: src.utils.losses.GradientLoss
+      reduction: mean
+
+  # Weight distribution: SSIM 0.4, PLS 0.4, Gradient 0.2
+  loss_weights:
+    accuracy_ssim: 0.4
+    pls_latent: 0.4
+    gradient_loss: 0.2
+
+trainer:
+  min_epochs: 50
+  max_epochs: 2000
+  gradient_clip_val: 0.5
+  gradient_clip_algorithm: "norm"
+
+callbacks:
+  early_stopping:
+    patience: 500
+    monitor: "val/total_loss"
+    mode: "min"
+    
+  model_checkpoint:
+    monitor: "val/total_loss"
+    mode: "min"
+    save_top_k: 3
+    save_last: true
+    filename: "epoch_{epoch:03d}_loss_{val/total_loss:.4f}"
+    
+  # Disable rich_progress_bar for cluster compatibility
+  rich_progress_bar: null
+
+logger:
+  tensorboard:
+    save_dir: "${paths.output_dir}/tensorboard/"
+    name: "ynet_attention_pls_nasr"
+    version: null
+    log_graph: false
+    default_hp_metric: false
+    prefix: ""
+
+# experiment tracking
+experiment_name: "ynet_attention_pls_nasr"
+experiment_version: "v1.0"
+description: "YNet with attention gates, PLS loss, and gradient loss on NaSR dataset (multi-contrast fusion)"

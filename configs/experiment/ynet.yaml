@@ -4,14 +4,15 @@
 # python train.py experiment=ynet_step1
 
 defaults:
-  - override /data: sodiumsr
+  - override /data: nasr
   - override /model: sodiumsr
+  - override /trainer: gpu
   - override /logger: tensorboard
 
 # all parameters below will be merged with parameters from default configurations set above
 # this allows you to overwrite only specified parameters
 
-tags: ["ynet", "sodiumsr", "step1"]
+tags: ["ynet", "nasr", "step1"]
 
 seed: 42
 
@@ -22,20 +23,53 @@ data:
   batch_size: 32
   num_workers: 4
   pin_memory: true
+  suffix: "_masked"  # Changed from "_masked_norm" to test raw masked data
+  normalization_method: "normalize"
 
 model:
+  loss_functions:                                                         
+    accuracy_ssim:                                                        
+      _target_: src.utils.losses.SSIMLoss                                 
+      n_channels: 1                                                       
+      reduction: mean                                                     
+    data_consistency_l1:                                                  
+      _target_: torch.nn.L1Loss                                           
+      reduction: mean                                                     
+    perceptual_vgg:                                                       
+      _target_: src.utils.losses.VGGLoss                                  
+      feature_layers:                                                     
+        - 18                                                                
+      reduction: mean 
   net:
     _target_: src.models.components.ynet.YNet
     chans: 64
     num_pool_layers: 2
     drop_prob: 0.1
+                                                        
+  loss_weights:                                                           
+    accuracy_ssim: 0.89                                                   
+    data_consistency_l1: 0.1                                              
+    perceptual_vgg: 0.01  
+
+  optimizer:                                                              
+    _target_: torch.optim.Adam                                            
+    _partial_: true                                                       
+    lr: 0.001                                                             
+    weight_decay: 0.0   
+
+  scheduler:                                                              
+    _target_: torch.optim.lr_scheduler.ReduceLROnPlateau                  
+    _partial_: true                                                       
+    mode: min                                                             
+    factor: 0.2                                                           
+    patience: 50 
   
   compile: false
   predictions_dir: ${paths.output_dir}/predictions
 
 trainer:
-  min_epochs: 50
-  max_epochs: 1000
+  min_epochs: 500
+  max_epochs: 5000
   accelerator: auto
   strategy: auto
   devices: auto
@@ -45,9 +79,10 @@ trainer:
 
 callbacks:
   early_stopping:
-    patience: 1000
+    patience: 500
     monitor: "val/total_loss"
     mode: "min"
+    min_delta: 0.000001 
     
   model_checkpoint:
     monitor: "val/total_loss"

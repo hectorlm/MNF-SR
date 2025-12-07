@@ -14,8 +14,8 @@ loss_functions:
     reduction: mean
   
 loss_weights:
-  accuracy_ssim: 0.89
-  data_consistency_l1: 0.1
+  accuracy_ssim: 0.98
+  data_consistency_l1: 0.01
   perceptual_vgg: 0.01
 
 optimizer:

@@ -1,0 +1,141 @@
+# @package _global_
+
+# YNetV2 with Attention - Optimized based on working YNet config
+# Combines proven YNet approach with attention gates and gradient loss for sharpness
+
+# To execute this experiment run:
+# sbatch --export=EXP=ynet_sharp train_experiment.sh
+
+defaults:
+  - override /data: nasr
+  - override /model: sodiumsr  # Start with base config, override below
+  - override /trainer: gpu
+  - override /logger: tensorboard
+
+tags: ["ynet_v2", "attention", "deblurring", "sharp", "nasr"]
+
+seed: 42
+
+test_after_training: true
+
+data:
+  batch_size: 32
+  num_workers: 4
+  pin_memory: true
+  suffix: "_masked"  # Changed from "_masked_norm" to test raw masked data
+  normalization_method: "normalize"
+
+model:
+  # Loss functions - YNet proven approach + gradient loss
+  loss_functions:
+    # SSIM as primary loss (proven to work in YNet)
+    accuracy_ssim:
+      _target_: src.utils.losses.SSIMLoss
+      n_channels: 1
+      reduction: mean
+    
+    # NEW: Gradient loss for edge sharpness
+    gradient_loss:
+      _target_: src.utils.losses.GradientLoss
+      reduction: mean
+    
+    # Data consistency
+    data_consistency_l1:
+      _target_: torch.nn.L1Loss
+      reduction: mean
+    
+    # Perceptual loss
+    perceptual_vgg:
+      _target_: src.utils.losses.VGGLoss
+      feature_layers: [18]  # Keep simple like YNet
+      reduction: mean
+  
+  # Loss weights - Based on working YNet, with gradient loss added
+  loss_weights:
+    accuracy_ssim: 0.85
+    gradient_loss: 0.09
+    data_consistency_l1: 0.01
+    perceptual_vgg: 0.05
+  
+  # Network architecture - YNetV2 with attention
+  net:
+    _target_: src.models.components.ynet_v2.YNetAblation
+    chans: 128                     # Same as working YNet
+    num_pool_layers: 2            # Same as working YNet
+    drop_prob: 0.1                # Same as working YNet (higher than 0.05)
+    use_attention_gates: true     # Add attention for better feature selection
+    use_rrdb_bottleneck: false    # Keep simple
+  
+  # Optimizer - Use working YNet settings
+  optimizer:
+    _target_: torch.optim.Adam
+    _partial_: true
+    lr: 0.01                     # Same as working YNet
+    weight_decay: 0.0             # Same as working YNet
+    betas: [0.9, 0.999]
+  
+  # Scheduler - Use working YNet settings
+  scheduler:
+    _target_: torch.optim.lr_scheduler.ReduceLROnPlateau
+    _partial_: true
+    mode: min
+    factor: 0.2                   # Same as working YNet
+    patience: 50                  # Same as working YNet
+  
+  compile: false
+  predictions_dir: ${paths.output_dir}/predictions
+
+trainer:
+  min_epochs: 50                  # Same as working YNet
+  max_epochs: 5000                # Same as working YNet
+  gradient_clip_val: 0.5          # Conservative for stability
+  gradient_clip_algorithm: "norm"
+  
+  check_val_every_n_epoch: 1
+  log_every_n_steps: 11           # Same as working YNet
+
+callbacks:
+  early_stopping:
+    patience: 1000                # Same as working YNet
+    monitor: "val/total_loss"
+    mode: "min"
+    min_delta: 0.000001              # Same as working YNet
+    
+  model_checkpoint:
+    monitor: "val/total_loss"
+    mode: "min"
+    save_top_k: 3
+    save_last: true
+    filename: "epoch_{epoch:03d}_loss_{val/total_loss:.4f}"
+    auto_insert_metric_name: false
+    
+  rich_progress_bar: null
+
+logger:
+  tensorboard:
+    save_dir: "${paths.output_dir}/tensorboard/"
+    name: "ynet_sharp_nasr"
+    version: null
+    log_graph: false
+    default_hp_metric: false
+    prefix: ""
+
+experiment_name: "ynet_sharp_nasr"
+experiment_version: "v2.0"
+description: |
+  YNetV2 with Attention Gates - Optimized based on working YNet config.
+  
+  Key strategy:
+  - Base: Working YNet loss configuration (SSIM-dominant 75%)
+  - Enhancement: Added GradientLoss (15%) for edge sharpness
+  - Architecture: YNetV2 with attention gates for better feature selection
+  - Hyperparameters: Match proven YNet settings (lr=0.001, dropout=0.1, chans=64)
+  
+  Loss weights:
+  - SSIM: 75% (proven to work, reduced from 89% to make room for gradient)
+  - Gradient: 15% (NEW - edge sharpness enhancement)
+  - L1: 8% (data consistency)
+  - VGG: 2% (texture details)
+  
+  Expected outcome: Similar or better quality than YNet, with attention improving
+  feature selection and gradient loss enhancing edge sharpness.

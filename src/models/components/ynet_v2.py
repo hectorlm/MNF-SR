@@ -58,6 +58,14 @@ class YNetAblation(nn.Module):
     This network processes low-resolution (1 channel) and high-resolution (3 channels)
     inputs separately through parallel encoder paths, then combines them in the decoder.
     It can optionally use Attention Gates on skip connections and an RRDB bottleneck.
+    
+    Args:
+        chans: Base channel count
+        num_pool_layers: Number of pooling layers
+        drop_prob: Dropout probability
+        use_attention_gates: Whether to use attention gates on skip connections
+        use_rrdb_bottleneck: Whether to use RRDB in bottleneck
+        share_y_and_ygt: Whether Y and Y_GT encoders share weights (for PLS loss)
     """
 
     def __init__(
@@ -67,6 +75,7 @@ class YNetAblation(nn.Module):
         drop_prob: float = 0.0,
         use_attention_gates: bool = False,
         use_rrdb_bottleneck: bool = False,
+        share_y_and_ygt: bool = True,
     ):
         super().__init__()
         self.chans = chans
@@ -74,6 +83,7 @@ class YNetAblation(nn.Module):
         self.drop_prob = drop_prob
         self.use_attention_gates = use_attention_gates
         self.use_rrdb_bottleneck = use_rrdb_bottleneck
+        self.share_y_and_ygt = share_y_and_ygt
 
         # Encoder (Down-sampling path)
         self.down_sample_layers_LR = nn.ModuleList()
@@ -88,6 +98,17 @@ class YNetAblation(nn.Module):
             self.down_sample_layers_LR.append(ConvBlock2d(ch, ch * 2, drop_prob))
             self.down_sample_layers_HR.append(ConvBlock2d(ch, ch * 2, drop_prob))
             ch *= 2
+
+        # Y_GT encoder: shares weights with LR encoder if share_y_and_ygt is True
+        if self.share_y_and_ygt:
+            self.down_sample_layers_YGT = self.down_sample_layers_LR
+        else:
+            self.down_sample_layers_YGT = nn.ModuleList()
+            self.down_sample_layers_YGT.append(ConvBlock2d(1, chans, drop_prob))
+            ch_ygt = chans
+            for _ in range(num_pool_layers):
+                self.down_sample_layers_YGT.append(ConvBlock2d(ch_ygt, ch_ygt * 2, drop_prob))
+                ch_ygt *= 2
 
         # Bottleneck
         # After concatenating LR and HR paths, we have ch * 2 channels total
@@ -138,13 +159,27 @@ class YNetAblation(nn.Module):
             nn.Conv2d(ch, 1, kernel_size=1),
         )
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
+    def forward(self, x: torch.Tensor, y_hr_gt: torch.Tensor = None, return_latents: bool = False) -> torch.Tensor:
+        """
+        Forward pass through the network.
+        
+        Args:
+            x: Input tensor of shape [B, 4, H, W] with [LR_sodium, PD, T1, T2]
+            y_hr_gt: Optional ground truth HR sodium [B, 1, H, W] for PLS loss
+            return_latents: Whether to return latent representations for PLS loss
+            
+        Returns:
+            If return_latents=False: output tensor [B, 1, H, W]
+            If return_latents=True: (output, z_y, z_x, z_y_gt) tuple
+        """
         stack_lr = []
         stack_hr = []
         
         # Split input into LR and HR paths
-        output_lr = x[:, 0:1, :, :]
-        output_hr = x[:, 1:4, :, :]
+        # Expects channels as [LR_channels, HR_channels]
+        # For 4 channels: [rNa_lr, PD, T1, T2]
+        output_lr = x[:, 0:1, :, :]  # First channel (rNa_lr)
+        output_hr = x[:, 1:4, :, :]  # Next 3 channels (PD, T1, T2)
 
         # Encoder
         # Apply first conv layer and push to stack
@@ -161,6 +196,20 @@ class YNetAblation(nn.Module):
             output_hr = self.down_sample_layers_HR[i](output_hr)
             stack_lr.append(output_lr)
             stack_hr.append(output_hr)
+
+        # Store latents after final encoder layer (bottleneck features)
+        z_y = output_lr  # LR sodium latent
+        z_x = output_hr  # HR guide latent
+        
+        # Compute z_y_gt if ground truth is provided
+        z_y_gt = None
+        if return_latents and y_hr_gt is not None:
+            # Process ground truth through Y_GT encoder
+            y_gt_features = self.down_sample_layers_YGT[0](y_hr_gt)
+            for i in range(1, self.num_pool_layers + 1):
+                y_gt_features = F.avg_pool2d(y_gt_features, 2)
+                y_gt_features = self.down_sample_layers_YGT[i](y_gt_features)
+            z_y_gt = y_gt_features
 
         # Bottleneck
         output = torch.cat([output_lr, output_hr], dim=1)
@@ -200,7 +249,10 @@ class YNetAblation(nn.Module):
         output = torch.cat([output, skip_lr, skip_hr], dim=1)
         output = self.final_up_conv(output)
         
-        # Apply final activation to ensure output is in [0, 1] range
-        output = torch.clamp(output, 0, 1)
-
+        # Clamp output to [0, 1] range for normalized data
+        output = torch.sigmoid(output)
+        
+        # Return with or without latents
+        if return_latents:
+            return output, z_y, z_x, z_y_gt
         return output

@@ -1,0 +1,110 @@
+# @package _global_
+
+# Y-Net with PLS Loss - Baseline for Performance Comparison
+# Simplified version: single GPU, no cross-attention, larger batch size
+# to execute this experiment run:
+# python train.py experiment=ynet_pls_ca
+
+defaults:
+  - override /data: nasr
+  - override /model: sodiumsr
+  - override /trainer: gpu
+  - override /logger: tensorboard
+
+# all parameters below will be merged with parameters from default configurations set above
+# this allows you to overwrite only specified parameters
+
+tags: ["ynet_pls_ca", "pls_loss", "baseline", "no_attention", "nasr", "multichannel"]
+
+seed: 42
+
+# Enable testing after training
+test_after_training: true
+
+data:
+  batch_size: 8
+  num_workers: 4
+  pin_memory: true
+  suffix: "_masked"  # Use masked data
+
+model:
+  net:
+    _target_: src.models.components.ynet_pls_ca.CrossAttentiveYNet
+    chans: 96  # Slightly larger since no attention overhead
+    num_pool_layers: 3
+    embed_dim: 96
+    num_heads: 2
+    drop_prob: 0.1
+    num_input_channels_lr: 1
+    num_input_channels_hr: 3
+    disable_cross_attention: true  # Disable cross-attention to reduce memory
+  
+  compile: false
+  predictions_dir: ${paths.output_dir}/predictions
+
+  optimizer:
+    lr: 0.0001
+
+  # Standard losses + Patent PLS latent loss (not the composite CrossAttentivePLSLoss)
+  loss_functions:
+    accuracy_ssim:
+      _target_: src.utils.losses.SSIMLoss
+      n_channels: 1
+      reduction: mean
+    data_consistency_l1:
+      _target_: torch.nn.L1Loss
+      reduction: mean
+    perceptual_vgg:
+      _target_: src.utils.losses.VGGLoss
+      feature_layers: [18]
+      reduction: mean
+    pls_latent:
+      _target_: src.utils.losses.PLSLatentLoss
+      use_cosine_similarity: true
+      reduction: mean
+    gradient_loss:
+      _target_: src.utils.losses.GradientLoss
+      reduction: mean
+
+  loss_weights:
+    accuracy_ssim: 0.40
+    data_consistency_l1: 0.00
+    perceptual_vgg: 0.00
+    pls_latent: 0.40  # Test impact of patent PLS loss
+    gradient_loss: 0.20
+
+trainer:
+  min_epochs: 50
+  max_epochs: 2000
+  gradient_clip_val: 0.5
+  gradient_clip_algorithm: "norm"
+
+callbacks:
+  early_stopping:
+    patience: 500
+    monitor: "val/total_loss"
+    mode: "min"
+    
+  model_checkpoint:
+    monitor: "val/total_loss"
+    mode: "min"
+    save_top_k: 3
+    save_last: true
+    filename: "epoch_{epoch:03d}_loss_{val/total_loss:.4f}"
+    
+  # Disable rich_progress_bar for cluster compatibility
+  rich_progress_bar: null
+
+logger:
+  tensorboard:
+    save_dir: "${paths.output_dir}/tensorboard/"
+    name: "ynet_pls_ca_nasr"
+    version: null
+    log_graph: false
+    default_hp_metric: false
+    prefix: ""
+
+# experiment tracking
+experiment_name: "ynet_pls_ca_nasr"
+experiment_version: "v1.0"
+description: "Cross-Attentive Y-Net with PLS Loss on NaSR dataset (multi-contrast image fusion)"

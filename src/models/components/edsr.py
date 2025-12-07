@@ -143,8 +143,9 @@ class EDSR(nn.Module):
         res = self.body(x)
         res += x
 
-        # Upsampling without the problematic denormalization
+        # Upsampling
         x = self.tail(res)
 
-        # Ensure output is in valid range
-        return torch.sigmoid(x)
+        # Sigmoid activation to [0, 1] range
+        x = torch.sigmoid(x)
+        return x

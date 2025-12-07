@@ -1,0 +1,59 @@
+# AGGRESSIVE ANTI-BLUR Configuration
+# Use this if outputs are still too blurry with sodiumsr_deblur.yaml
+
+_target_: src.models.sodiumsr_module.SodiumSRLitModule
+
+loss_functions:
+  # MSE for pixel-level sharpness
+  accuracy_mse:
+    _target_: torch.nn.MSELoss
+    reduction: mean
+  
+  # Perceptual quality with MORE layers for finer details
+  perceptual_vgg:
+    _target_: src.utils.losses.VGGLoss
+    feature_layers: [6, 11, 18, 25]  # relu2_1, relu3_1, relu4_1, relu5_1 (multi-scale)
+    reduction: mean
+  
+  # STRONG gradient loss for edge sharpness
+  gradient_loss:
+    _target_: src.utils.losses.GradientLoss
+    reduction: mean
+  
+  # Minimal SSIM (SSIM causes blur!)
+  accuracy_ssim:
+    _target_: src.utils.losses.SSIMLoss
+    n_channels: 1
+    reduction: mean
+  
+  # Optional: Data consistency (can disable if too blurry)
+  data_consistency_l1:
+    _target_: torch.nn.L1Loss
+    reduction: mean
+
+# STRONG weights: Force network to match sharp target (not copy input)
+loss_weights:
+  accuracy_mse: 0.50            # PRIMARY: Strong pixel-level match to SHARP target
+  perceptual_vgg: 0.30          # SECONDARY: Multi-scale texture to SHARP target  
+  gradient_loss: 0.15           # TERTIARY: Edge sharpness to SHARP target
+  accuracy_ssim: 0.05           # QUATERNARY: Structure to SHARP target
+  data_consistency_l1: 0.00     # DISABLED: Don't constrain to blurry input!
+
+optimizer:
+  _target_: torch.optim.Adam
+  _partial_: true
+  lr: 0.0005  # INCREASED: Need stronger gradients to escape "copy input" solution
+  weight_decay: 1.0e-7  # VERY low: Allow network to learn aggressive corrections
+  betas: [0.9, 0.999]
+
+scheduler:
+  _target_: torch.optim.lr_scheduler.ReduceLROnPlateau
+  _partial_: true
+  mode: min
+  factor: 0.5
+  patience: 150
+  min_lr: 1.0e-6
+  verbose: true
+
+compile: false
+predictions_dir: null

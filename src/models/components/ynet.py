@@ -156,9 +156,9 @@ class YNet(nn.Module):
             output = torch.cat([downsample_layerLR, downsample_layerHR, output], dim=1)
             output = conv(output)
 
-        # Final output layer with activation
+        # Final output layer with hardtanh activation to [0, 1] range
         output = self.up_last(output)
-        output = F.hardtanh(output, 0, 1)
+        output = F.hardtanh(output, 0.0, 1.0)
         return output
 
 

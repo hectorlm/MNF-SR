@@ -3,6 +3,7 @@
 defaults:
   - override /data: sodiumsr
   - override /model: sodiumsr
+  - override /trainer: gpu
   - override /logger: tensorboard
 
 tags: ["edsr", "sodiumsr", "super_resolution"]

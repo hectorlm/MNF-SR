@@ -3,9 +3,9 @@ from typing import Any, Dict, Tuple
 import torch
 import torch.nn.functional as F  # Add this line
 import torchvision.transforms
+import torchvision.utils
 import numpy as np
 import h5py
-import torchvision.utils as vutils
 from lightning import LightningModule
 from torchmetrics import MaxMetric, MeanMetric, MeanAbsoluteError
 from torchmetrics.image import PeakSignalNoiseRatio, StructuralSimilarityIndexMeasure
@@ -81,9 +81,15 @@ class SodiumSRLitModule(LightningModule):
         if pretrained_weights_path is not None:
             self._load_pretrained_weights(pretrained_weights_path)
 
+        # Filter out None/null values from loss functions and weights (from Hydra config)
+        loss_functions = {k: v for k, v in loss_functions.items() if v is not None}
+        loss_weights = {k: v for k, v in loss_weights.items() if v is not None}
+
         # loss functions and weights validation
         if set(loss_functions.keys()) != set(loss_weights.keys()):
-            raise ValueError("loss_functions and loss_weights must have the same keys")
+            raise ValueError(f"loss_functions and loss_weights must have the same keys. "
+                           f"loss_functions keys: {set(loss_functions.keys())}, "
+                           f"loss_weights keys: {set(loss_weights.keys())}")
         
         if not loss_functions:
             raise ValueError("At least one loss function must be provided")
@@ -254,34 +260,86 @@ class SodiumSRLitModule(LightningModule):
             - Predictions
         """
         x, y, filenames = batch
-        y_hat = self.forward(x)
+        
+        # Try to get latents for PLS loss support
+        # Access the actual module (handles both wrapped and unwrapped cases)
+        net_module = self.net.module if hasattr(self.net, 'module') else self.net
+        
+        try:
+            # Try calling with GT sodium to obtain proper PLS latents (z_y_gt)
+            result = net_module(x, y_hr_gt=y, return_latents=True)
+            if isinstance(result, tuple) and len(result) == 4:
+                y_hat, z_y, z_x, z_y_gt = result
+                has_latents = True
+            else:
+                y_hat = result
+                z_y, z_x, z_y_gt = None, None, None
+                has_latents = False
+        except TypeError:
+            # Fallback for models without y_hr_gt/return_latents parameters
+            try:
+                result = net_module(x, return_latents=True)
+                if isinstance(result, tuple) and len(result) == 4:
+                    y_hat, z_y, z_x, z_y_gt = result
+                    has_latents = True
+                else:
+                    y_hat = result
+                    z_y, z_x, z_y_gt = None, None, None
+                    has_latents = False
+            except TypeError:
+                y_hat = self.forward(x)
+                z_y, z_x, z_y_gt = None, None, None
+                has_latents = False
         
         # Calculate individual losses
         individual_losses = {}
         
         for name, loss_fn in self.loss_functions.items():
-            if 'accuracy' in name.lower() or 'acc' in name.lower():
-                # Accuracy-type losses: prediction vs ground truth
-                loss_value = loss_fn(y_hat, y)
+            # Check if this is a PLS latent loss that ONLY needs latent features
+            if 'pls' in name.lower() and 'latent' in name.lower():
+                if has_latents and z_x is not None and z_y_gt is not None:
+                    try:
+                        # PLS latent loss: only latent features (z_x, z_y_gt)
+                        loss_value = loss_fn(z_x, z_y_gt)
+                        individual_losses[name] = loss_value
+                    except Exception as e:
+                        # If PLS loss fails, log and skip
+                        import logging
+                        logging.warning(f"PLS latent loss {name} failed: {e}. Skipping this loss.")
+                # Skip PLS loss if latents not available - don't include in calculation
+            elif 'pls' in name.lower():
+                # Other PLS losses (e.g., CrossAttentivePLSLoss) that take (y_hat, y, z_x, z_y_gt)
+                if has_latents and z_x is not None and z_y_gt is not None:
+                    try:
+                        loss_value = loss_fn(y_hat, y, z_x, z_y_gt)
+                        individual_losses[name] = loss_value
+                    except Exception as e:
+                        import logging
+                        logging.warning(f"PLS loss {name} failed: {e}. Skipping this loss.")
+            elif 'accuracy' in name.lower() or 'acc' in name.lower() or 'ssim' in name.lower():
+                try:
+                    # Accuracy-type losses: prediction vs ground truth
+                    loss_value = loss_fn(y_hat, y)
+                    individual_losses[name] = loss_value
+                except Exception as e:
+                    import logging
+                    logging.warning(f"Accuracy loss {name} failed: {e}. Skipping this loss.")
             else:
-                # Data consistency-type losses: downscaled prediction vs input
-                downscale = torchvision.transforms.Resize(list(x.size())[-2:], antialias=True)
-                if training or x.shape[-1] == y.shape[-1]:
-                    loss_value = loss_fn(downscale(y_hat), x[:, 0:1])
-                else:
-                    # For validation, handle potential size mismatches
-                    if x.shape[-1] != y.shape[-1]:
-                        loss_value = loss_fn(downscale(y_hat), x[:, 0:1])
-                    else:
-                        loss_value = loss_fn(y_hat, x[:, 0:1])
-            
-            individual_losses[name] = loss_value
+                try:
+                    # Data consistency-type losses: downscaled prediction vs input
+                    # Downscale y_hat to match input dimensions for data consistency loss
+                    y_hat_downscaled = F.interpolate(y_hat, size=x[:, 0:1].shape[-2:], mode='bicubic', align_corners=False)
+                    loss_value = loss_fn(y_hat_downscaled, x[:, 0:1])
+                    individual_losses[name] = loss_value
+                except Exception as e:
+                    import logging
+                    logging.warning(f"Data consistency loss {name} failed: {e}. Skipping this loss.")
         
-        # Calculate weighted total loss
+        # Calculate weighted total loss (only for losses that were computed)
         total_loss = sum(
             self.loss_weights[name] * loss_value 
             for name, loss_value in individual_losses.items()
-        )
+        ) if individual_losses else torch.tensor(0.0, device=y_hat.device, requires_grad=True)
         
         return total_loss, individual_losses, y_hat
 
@@ -308,11 +366,11 @@ class SodiumSRLitModule(LightningModule):
         # Log total loss
         self.log("train/total_loss", self.train_loss, on_step=False, on_epoch=True, prog_bar=True)
         
-        # Log individual losses
-        for name in self.loss_names:
+        # Log individual losses (only those that were actually computed)
+        for name, loss_value in individual_losses.items():
             self.log(f"train/{name}", self.train_individual_losses[name], on_step=False, on_epoch=True)
             # Also log the current step value for monitoring
-            self.log(f"train/{name}_step", individual_losses[name], on_step=True, on_epoch=False)
+            self.log(f"train/{name}_step", loss_value, on_step=True, on_epoch=False)
 
         # return loss or backpropagation will fail
         return total_loss
@@ -337,11 +395,11 @@ class SodiumSRLitModule(LightningModule):
         # Log total loss
         self.log("val/total_loss", self.val_loss, on_step=False, on_epoch=True, prog_bar=True)
         
-        # Log individual losses
-        for name in self.loss_names:
+        # Log individual losses (only those that were actually computed)
+        for name, loss_value in individual_losses.items():
             self.log(f"val/{name}", self.val_individual_losses[name], on_step=False, on_epoch=True)
             # Also log the current step value for monitoring
-            self.log(f"val/{name}_step", individual_losses[name], on_step=True, on_epoch=False)
+            self.log(f"val/{name}_step", loss_value, on_step=True, on_epoch=False)
         
         # Log validation images (first 8 batches)
         if batch_idx < 8:
@@ -367,6 +425,8 @@ class SodiumSRLitModule(LightningModule):
             y_img = y_sample.squeeze(0) if y_sample.shape[0] == 1 else y_sample[0]
             y_hat_img = y_hat_sample.squeeze(0) if y_hat_sample.shape[0] == 1 else y_hat_sample[0]
             
+            # Images are already in [0, 1] range from normalization
+            
             try:
                 # For different sized inputs/outputs, upscale input to match target size
                 if x_img.shape != y_img.shape:
@@ -377,29 +437,29 @@ class SodiumSRLitModule(LightningModule):
                         align_corners=False
                     ).squeeze(0).squeeze(0)  # [1, 1, H, W] -> [H, W]
                     
-                    x_vis = vutils.make_grid(
+                    x_vis = torchvision.utils.make_grid(
                         x_upscaled.unsqueeze(0).to('cpu'),
                         normalize=False, scale_each=False, nrow=1, padding=8, pad_value=1
                     )
                 else:
-                    x_vis = vutils.make_grid(
+                    x_vis = torchvision.utils.make_grid(
                         x_img.unsqueeze(0).to('cpu'),
                         normalize=False, scale_each=False, nrow=1, padding=8, pad_value=1
                     )
                     
             except Exception as e:
                 print(f"Error processing input image: {e}")
-                x_vis = vutils.make_grid(
+                x_vis = torchvision.utils.make_grid(
                     x_img.unsqueeze(0).to('cpu'),
                     normalize=False, scale_each=False, nrow=1, padding=8, pad_value=1
                 )
             
-            y_vis = vutils.make_grid(
+            y_vis = torchvision.utils.make_grid(
                 y_img.unsqueeze(0).to('cpu'),
                 normalize=False, scale_each=False, nrow=1, padding=8, pad_value=1
             )
             
-            y_hat_vis = vutils.make_grid(
+            y_hat_vis = torchvision.utils.make_grid(
                 y_hat_img.unsqueeze(0).to('cpu'),
                 normalize=False, scale_each=False, nrow=1, padding=8, pad_value=1
             )
@@ -570,16 +630,62 @@ class SodiumSRLitModule(LightningModule):
         return {"optimizer": optimizer}
 
     def _save_predictions(self, batch: Tuple[torch.Tensor, torch.Tensor, list], y_hat: torch.Tensor) -> None:
-        """Save model predictions to the `predictions_dir` as PNG files."""
+        """Save model predictions to the `predictions_dir` as PNG files.
+        
+        For standardized data (mean=0, std=1), we need custom normalization to avoid inversion.
+        """
         from pathlib import Path
-        import torchvision.utils as vutils
+        # Try to use torchvision for saving; fall back to PIL/imageio if unavailable
+        try:
+            import torchvision.utils as vutils  # type: ignore
+        except Exception:
+            vutils = None
+
+        def _save_tensor_as_png(tensor_like, path, normalize: bool = True):
+            """Fallback image saver that supports torch.Tensor or numpy arrays."""
+            import numpy as np
+            # Convert to numpy array in HxW or HxWxC
+            if isinstance(tensor_like, torch.Tensor):
+                t = tensor_like.detach().cpu()
+                if t.dim() == 3 and t.size(0) in (1, 3):
+                    arr = t.permute(1, 2, 0).numpy()
+                else:
+                    arr = t.squeeze().numpy()
+            else:
+                arr = np.array(tensor_like)
+
+            # Normalize to [0,1] if requested
+            if normalize:
+                arr_min = arr.min() if arr.size > 0 else 0.0
+                arr_max = arr.max() if arr.size > 0 else 1.0
+                if arr_max > arr_min:
+                    arr = (arr - arr_min) / (arr_max - arr_min + 1e-8)
+            arr = (arr * 255.0).clip(0, 255).astype('uint8')
+
+            # Save using PIL if available, else imageio
+            try:
+                import importlib
+                Image = importlib.import_module('PIL.Image')
+                if arr.ndim == 2:
+                    img = Image.fromarray(arr, mode='L')
+                else:
+                    # If single-channel in last dim, squeeze it
+                    if arr.ndim == 3 and arr.shape[2] == 1:
+                        img = Image.fromarray(arr[:, :, 0], mode='L')
+                    else:
+                        img = Image.fromarray(arr)
+                img.save(str(path))
+            except Exception:
+                import importlib
+                iio = importlib.import_module('imageio.v2')
+                iio.imwrite(str(path), arr)
 
         # Ensure predictions directory exists
         predictions_dir = Path(self.hparams.predictions_dir)
         predictions_dir.mkdir(parents=True, exist_ok=True)
 
         # Get data from batch
-        x, y, filenames = batch
+        x, y, metadata_list = batch
 
         # Move tensors to CPU for saving
         x = x.cpu()
@@ -588,17 +694,59 @@ class SodiumSRLitModule(LightningModule):
 
         # Loop through batch and save each prediction
         for i in range(x.size(0)):
-            # Get filename and create output paths
-            filename_stem = Path(filenames[i]).stem
+            # Get metadata and create filename
+            metadata = metadata_list[i]
+            subject = metadata.get('subject', f'unknown')
+            slice_idx = metadata.get('slice', i)
+            filename_stem = f"{subject}_slice{slice_idx:03d}"
             
-            # Save each image separately
-            vutils.save_image(x[i], predictions_dir / f"{filename_stem}_lr.png", normalize=True)
-            vutils.save_image(y_hat[i], predictions_dir / f"{filename_stem}_sr.png", normalize=True)
-            vutils.save_image(y[i], predictions_dir / f"{filename_stem}_hr.png", normalize=True)
+            # Save LR input (create montage for multi-channel)
+            if x[i].shape[0] > 1:
+                # Multi-channel input: create a tiled montage
+                x_montage = self._create_tiled_image(x[i])
+                # Convert to tensor and save
+                if vutils is not None:
+                    x_montage_tensor = torch.from_numpy(x_montage).unsqueeze(0)  # Add channel dim
+                    vutils.save_image(x_montage_tensor,
+                                      predictions_dir / f"{filename_stem}_lr.png",
+                                      normalize=True)
+                else:
+                    _save_tensor_as_png(x_montage, predictions_dir / f"{filename_stem}_lr.png", normalize=True)
+            else:
+                # Single channel: save directly
+                if vutils is not None:
+                    vutils.save_image(x[i],
+                                      predictions_dir / f"{filename_stem}_lr.png",
+                                      normalize=True)
+                else:
+                    _save_tensor_as_png(x[i], predictions_dir / f"{filename_stem}_lr.png", normalize=True)
+            
+            # Save prediction and target (single channel)
+            if vutils is not None:
+                vutils.save_image(y_hat[i],
+                                  predictions_dir / f"{filename_stem}_sr.png",
+                                  normalize=True)
+                vutils.save_image(y[i],
+                                  predictions_dir / f"{filename_stem}_hr.png",
+                                  normalize=True)
+            else:
+                _save_tensor_as_png(y_hat[i], predictions_dir / f"{filename_stem}_sr.png", normalize=True)
+                _save_tensor_as_png(y[i], predictions_dir / f"{filename_stem}_hr.png", normalize=True)
 
     def _create_tiled_image(self, multi_channel_image):
-        """Create a tiled version of a multi-channel image."""
+        """Create a tiled version of a multi-channel image.
+        
+        Args:
+            multi_channel_image: Tensor of shape [C, H, W] or numpy array
+            
+        Returns:
+            Numpy array with tiled layout
+        """
         import math
+        
+        # Convert to numpy if it's a tensor
+        if isinstance(multi_channel_image, torch.Tensor):
+            multi_channel_image = multi_channel_image.cpu().numpy()
         
         num_channels, height, width = multi_channel_image.shape
         

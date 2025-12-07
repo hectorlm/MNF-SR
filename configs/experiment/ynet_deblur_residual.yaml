@@ -1,0 +1,95 @@
+# @package _global_
+
+# Deblurring experiment with YNet Residual Learning
+# Optimized for deblurring upsampled low-resolution sodium images using
+# multi-modal anatomical priors (PD, T1, T2)
+
+# To execute this experiment run:
+# python train.py experiment=ynet_deblur_residual
+# Or: sbatch --export=EXP=ynet_deblur_residual train_experiment.sh
+
+defaults:
+  - override /data: nasr
+  - override /model: sodiumsr_deblur
+  - override /trainer: gpu
+  - override /logger: tensorboard
+
+# all parameters below will be merged with parameters from default configurations set above
+# this allows you to overwrite only specified parameters
+
+tags: ["ynet_v2", "residual", "deblurring", "nasr", "multichannel"]
+
+seed: 42
+
+# Enable testing after training
+test_after_training: true
+
+data:
+  batch_size: 64
+  num_workers: 4
+  pin_memory: true
+  suffix: "_masked_norm"  # Use masked data
+  normalization_method: "normalize"  # Min-max normalization to [0, 1]
+
+model:
+  net:
+    _target_: src.models.components.ynet_v2_residual.YNetAblationResidual
+    chans: 64
+    num_pool_layers: 3
+    drop_prob: 0.1
+    use_attention_gates: true
+    use_rrdb_bottleneck: false
+    residual_scale: 0.1  # Scale factor for residual (10% of input)
+    learnable_residual_scale: false  # Keep it fixed for stability
+  
+  compile: false
+  predictions_dir: ${paths.output_dir}/predictions
+
+  optimizer:
+    lr: 0.00001  # Conservative LR for deblurring
+
+trainer:
+  min_epochs: 50
+  max_epochs: 4000
+  gradient_clip_val: 0.5  # Prevent gradient explosion
+  gradient_clip_algorithm: "norm"
+  
+  # Validation and logging
+  check_val_every_n_epoch: 1
+  log_every_n_steps: 10
+
+callbacks:
+  early_stopping:
+    patience: 1000  # Allow more time for convergence in deblurring
+    monitor: "val/total_loss"
+    mode: "min"
+    min_delta: 0.0001  # Minimum change to qualify as improvement
+    
+  model_checkpoint:
+    monitor: "val/total_loss"
+    mode: "min"
+    save_top_k: 3
+    save_last: true
+    filename: "epoch_{epoch:03d}_loss_{val/total_loss:.4f}"
+    auto_insert_metric_name: false
+    
+  # Disable rich_progress_bar for cluster compatibility
+  rich_progress_bar: null
+
+logger:
+  tensorboard:
+    save_dir: "${paths.output_dir}/tensorboard/"
+    name: "ynet_deblur_residual_nasr"
+    version: null
+    log_graph: false
+    default_hp_metric: false
+    prefix: ""
+
+# Experiment tracking
+experiment_name: "ynet_deblur_residual_nasr"
+experiment_version: "v1.0"
+description: |
+  YNet with residual learning for deblurring upsampled sodium images.
+  Uses multi-modal anatomical priors (PD, T1, T2) to guide deblurring.
+  Optimized loss weights: L1 (0.45) > VGG (0.25) > Gradient (0.15) > SSIM (0.15).
+  Residual learning: output = input + 0.1 * residual, where residual ∈ [-1, 1].

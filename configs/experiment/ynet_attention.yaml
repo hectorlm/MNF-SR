@@ -4,14 +4,15 @@
 # python train.py experiment=ynet_attention
 
 defaults:
-  - override /data: sodiumsr
+  - override /data: nasr
   - override /model: sodiumsr
+  - override /trainer: gpu
   - override /logger: tensorboard
 
 # all parameters below will be merged with parameters from default configurations set above
 # this allows you to overwrite only specified parameters
 
-tags: ["ynet_v2", "attention", "sodiumsr"]
+tags: ["ynet_v2", "attention", "nasr", "multichannel"]
 
 seed: 42
 
@@ -22,12 +23,12 @@ data:
   batch_size: 32
   num_workers: 4
   pin_memory: true
-
+  suffix: "_masked"  # Use masked data
 model:
   net:
     _target_: src.models.components.ynet_v2.YNetAblation
-    chans: 64
-    num_pool_layers: 2
+    chans: 128
+    num_pool_layers: 3
     drop_prob: 0.1
     use_attention_gates: true
     use_rrdb_bottleneck: false
@@ -35,19 +36,17 @@ model:
   compile: false
   predictions_dir: ${paths.output_dir}/predictions
 
+  optimizer:
+    lr: 0.0001  # Try lowering learning rate if overfitting
+
 trainer:
   min_epochs: 50
   max_epochs: 2000
-  accelerator: auto
-  strategy: auto
-  devices: auto
-  precision: 32
-  log_every_n_steps: 11
-  check_val_every_n_epoch: 1
-
+  gradient_clip_val: 0.5
+  gradient_clip_algorithm: "norm"
 callbacks:
   early_stopping:
-    patience: 500
+    patience: 500  # Reduced patience for smaller dataset
     monitor: "val/total_loss"
     mode: "min"
     
@@ -64,12 +63,13 @@ callbacks:
 logger:
   tensorboard:
     save_dir: "${paths.output_dir}/tensorboard/"
-    name: "ynet_attention"
+    name: "ynet_attention_nasr"
     version: null
     log_graph: false
     default_hp_metric: false
     prefix: ""
 
 # experiment tracking
-experiment_name: "ynet_attention"
-experiment_version: "v0.1"
+experiment_name: "ynet_attention_nasr"
+experiment_version: "v1.0"
+description: "YNet with attention gates on NaSR dataset (4 input channels, filtered slices)"
